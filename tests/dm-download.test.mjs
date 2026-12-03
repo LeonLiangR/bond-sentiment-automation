@@ -1,6 +1,39 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs/promises';import os from 'node:os';import path from 'node:path';
-import {dmPageModules,downloadDmArticle,waitForDmResearch} from '../src/dm.mjs';
+import {dmPageModules,downloadDmArticle,waitForDmResearch,pageResearch,checkDmWorkbookDate} from '../src/dm.mjs';
 const article={attachments:[{sentimentFileName:'一级市场招标20261113.xlsx',sentimentFileUrl:'https://dmdata-shanghai.oss-cn-shanghai.aliyuncs.com/apple/file/12345678-abcd.xlsx'}]};
+
+test('DM简报和底表按实际年月日校验，日期补零不影响下载',async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dm-date-'));
+ const annexList=[{...article.attachments[0],sentimentFileName:'一级市场招标20261201.xlsx'}];
+ // The live importer serializes this function into the DM page; ensure it is standalone.
+ const research=Function(`return (${pageResearch.toString()})`)();
+ try{
+  const selected=await research('2026-12-01',()=>()=>({query:async()=>({list:[
+   {title:'2026年12月11日信用债一级市场认购数据简报'},
+   {title:'2025年12月01日信用债一级市场认购数据简报'},
+   {title:'2026年12月01信用债一级市场认购数据简报',sentimentId:'match',annexList},
+  ]})}));
+  assert.equal(selected.id,'match');
+  const saved=await downloadDmArticle(selected,'2026-12-01',dir,{fetchImpl:async()=>new Response(new Uint8Array([80,75,3,4]))});
+  assert.equal(saved.name,'一级市场招标20261201.xlsx');
+  checkDmWorkbookDate('12月1日一级市场招标','2026-12-01');
+  checkDmWorkbookDate('12月01日一级市场招标','2026-12-01');
+  checkDmWorkbookDate('2026年01月09日一级市场招标','2026-01-09');
+  await assert.rejects(downloadDmArticle(selected,'2026-12-11',dir,{fetchImpl:async()=>assert.fail('不下载其他日期的附件')}),/附件缺失/);
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+
+test('DM简报允许两种月日格式，但底表上的错误日期或年份仍报错',async()=>{
+ for(const prefix of ['2026年1月9','2026年01月09日']){
+  const title=prefix+'信用债一级市场认购数据简报';
+  const lookup=()=>()=>({query:async()=>({list:[{title}]})});
+  assert.equal((await pageResearch('2026-01-09',lookup)).title,title);
+  await assert.rejects(pageResearch('2026-01-19',lookup),/目标日期DM简报未找到/);
+ }
+ for(const title of ['11月1日一级市场招标','12月11日一级市场招标','2025年12月01日一级市场招标','一级市场招标']){
+  assert.throws(()=>checkDmWorkbookDate(title,'2026-12-01'),/DM底表日期不一致/);
+ }
+});
 
 test('DM模块编号变化后按精确路径识别，不执行其他服务或相似路径',()=>{
  const expected=()=>'/api/search/gathering';

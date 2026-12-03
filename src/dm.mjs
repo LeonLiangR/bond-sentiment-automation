@@ -53,7 +53,7 @@ export async function waitForDmResearch(date,{coldStart=false,beforeAttempt=asyn
  if(/^DM模块尚未加载：/.test(detail||''))throw Error(`已等待约${budget/1000}秒，仍未找到DM兼容的查询模块：${detail.split('：')[1]}。请在DM中确认资讯页面可正常打开；若仍失败，可能需要更新适配。`,{cause:last});
  throw Error(`DM在约${budget/1000}秒内未就绪${detail?'：'+detail:''}。请正常打开DM，确认能进入行情或资讯页面后重试。`,{cause:last});
 }
-async function pageResearch(date,loadModules){
+export async function pageResearch(date,loadModules){
  const find=loadModules();
  const api=find('研究资讯查询','/onshore-sentiment-service-apple','/api/v1/web/restructure/sentiment/news/paging',(exports,route)=>{
   const queries=Object.values(exports).filter(value=>typeof value==='function'&&route(String(value)));
@@ -61,18 +61,27 @@ async function pageResearch(date,loadModules){
   const internal=Object.values(exports).find(value=>Number.isInteger(value?.Internal))?.Internal;
   if(queries.length===1&&Number.isInteger(research)&&Number.isInteger(internal))return {query:queries[0],research,internal};
  });
- const [year,month,day]=date.split('-').map(Number),titleDate=`${year}年${month}月${day}`;
+ const [year,month,day]=date.split('-').map(Number);
+ const titleDate=/(?<!\d)(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?\s*信用债一级市场认购数据简报/;
  const seen=new Set();let cursor={},pages=0;
  while(pages++<15){
   const r=await api.query({data:{secTagCodeSet:[],international:api.internal,pageSize:50,modelValue:api.research,...cursor}});
   if(!Array.isArray(r?.list))throw Error('DM资讯返回格式变化');
-  const matches=r.list.filter(x=>(x.title||'').includes(titleDate+'信用债一级市场认购数据简报'));
+  const matches=r.list.filter(x=>{
+   const match=typeof x.title==='string'&&titleDate.exec(x.title);
+   return match&&Number(match[1])===year&&Number(match[2])===month&&Number(match[3])===day;
+  });
   if(matches.length){const a=matches[0];return {id:a.sentimentId,title:a.title,publishedAt:a.issueTime,attachments:a.annexList||[],pages};}
   if(!r.hasNextPage)break;
   const key=r.startPageId+':'+r.endPageId;if(seen.has(key)||!r.list.length)break;seen.add(key);
   cursor={direction:true,startPageId:r.startPageId,endPageId:r.endPageId};
  }
  throw Error('目标日期DM简报未找到（已检查'+pages+'页），不使用旧日期替代');
+}
+export function checkDmWorkbookDate(title,date){
+ const [year,month,day]=date.split('-').map(Number);
+ const match=typeof title==='string'&&/(?<!\d)(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(title);
+ if(!match||(match[1]&&Number(match[1])!==year)||Number(match[2])!==month||Number(match[3])!==day)throw Error('DM底表日期不一致');
 }
 export async function downloadDmArticle(article,date,directory,{fetchImpl=fetch,sleep=ms=>new Promise(r=>setTimeout(r,ms)),onRetry=async()=>{}}={}){
  const name='一级市场招标'+date.replaceAll('-','')+'.xlsx';

@@ -1,5 +1,5 @@
 import fs from'node:fs/promises';import path from'node:path';import os from'node:os';import{fileURLToPath}from'node:url';import{execFile}from'node:child_process';import{promisify}from'node:util';
-import{readResearch,waitForDmResearch,downloadDmArticle}from'./dm.mjs';import{connectDq}from'./dq.mjs';import{filterSamples,makeScenario,bindUploaded,calculationRows,joinResults,summarize,makeNarrative,uploadRow}from'./core.mjs';import{buildReportPlan,checkNativeReport}from'./report-plan.mjs';import{selectOffice}from'./office-config.mjs';
+import{readResearch,waitForDmResearch,downloadDmArticle,checkDmWorkbookDate}from'./dm.mjs';import{connectDq}from'./dq.mjs';import{filterSamples,makeScenario,bindUploaded,calculationRows,joinResults,summarize,makeNarrative,uploadRow}from'./core.mjs';import{buildReportPlan,checkNativeReport}from'./report-plan.mjs';import{selectOffice}from'./office-config.mjs';
 import{readReportHistory,readHistoryFile,mergeHistoryRecords}from'./history.mjs';
 import{resolvePricingScenarios,readDmPricingTerms}from'./dm-fallback.mjs';
 import{PowerShellUtility}from'./utility-worker.mjs';
@@ -37,7 +37,7 @@ try{
  else{article=await waitForDmResearch(date,{coldStart:dmColdStart,beforeAttempt:async()=>{await canceled();await windows('hide');await canceled();},query:(day,options)=>timed('dm:research',()=>readResearch(day,options)),onRetry:log});await canceled();await save('dm-article-metadata',article);await log('DM会话已就绪，已找到指定日期简报，开始下载附件');article=await timed('dm:download',()=>downloadDmArticle(article,date,run,{onRetry:log}));}
  if(article.name!=='一级市场招标'+date.replaceAll('-','')+'.xlsx')throw Error('DM附件日期不一致');if(replay){const copied=path.join(run,article.name);await fs.copyFile(article.file,copied);article.file=copied;}await save('dm-article',article);
  const rawFile=path.join(run,'dm-rows.json');await xlsx('extract',article.file,null,rawFile);raw=JSON.parse(await fs.readFile(rawFile,'utf8'));
- if(!raw.title.includes(Number(date.slice(5,7))+'月'+Number(date.slice(8,10))+'日'))throw Error('DM底表日期不一致');
+ checkDmWorkbookDate(raw.title,date);
  const {samples:sampleA,excluded:dmExcluded}=filterSamples(raw.rows,date);if(!sampleA.length)throw Error('初筛后没有有效样本');await save('sample-a',sampleA);event('service',{service:'dm',state:replay?'replay':'verified'});event('samples',{raw:raw.rows.length,sampleA:sampleA.length});await log(`DM原始${raw.rows.length}条；筛选后样本A ${sampleA.length}条`);await canceled();
  phase='Wind条款';await log('[3/8] 后台'+office.name+'运行Wind函数');let wind;
  if(replay)wind=JSON.parse(await fs.readFile(path.join(replay,'wind.json'),'utf8'));
